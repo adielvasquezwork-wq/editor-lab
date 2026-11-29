@@ -163,8 +163,18 @@ export async function createWebGPURenderer(
         return false
       }
 
-      await queue.onSubmittedWorkDone()
-      return true
+      try {
+        await queue.onSubmittedWorkDone()
+        return true
+      } catch {
+        // Some drivers (e.g. SwiftShader) reject this; callers then fall
+        // back to waiting for a presented frame.
+        return false
+      }
+    },
+
+    whenResourcesChange() {
+      return pipeline?.whenResourcesChange() ?? Promise.resolve()
     },
 
     async prepareForExportFrame(time: number, loop: boolean) {

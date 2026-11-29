@@ -280,13 +280,21 @@ export function LayerClipSection({ layerId }: { layerId: string }) {
           </Typography>
         </>
       ) : (
-        <Button
-          onClick={() => addClipToLayer(layerId)}
-          size="compact"
-          variant="secondary"
-        >
-          Place on timeline
-        </Button>
+        <>
+          <Button
+            onClick={() => addClipToLayer(layerId)}
+            size="compact"
+            variant="secondary"
+          >
+            Place on timeline
+          </Button>
+          {layer.type === "video" ? (
+            <Typography tone="muted" variant="monoXs">
+              Its sound loops with the picture across the timeline. Place it on
+              the timeline to set its volume or mute it.
+            </Typography>
+          ) : null}
+        </>
       )}
 
       {layer.type === "video" && layer.assetId ? (

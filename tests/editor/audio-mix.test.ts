@@ -50,8 +50,63 @@ const assets = [asset("music", "audio"), asset("vid", "video")]
 const DUCK = { amountDb: -12, enabled: true, rampSeconds: 0.5 }
 
 describe("planAudioMix", () => {
-  test("legacy (clip-less) video layers stay silent", () => {
+  test("a clip-less video loops its sound across the whole timeline", () => {
+    // Without a timeline length there is nothing to span.
     expect(planAudioMix({ assets, layers: [videoLayer()] })).toEqual([])
+    const plan = planAudioMix({
+      assets,
+      layers: [videoLayer()],
+      timelineDuration: 70,
+    })
+    // Source is 30 s: passes at 0, 30 and 60 (the last one cut at 70).
+    expect(
+      plan.map((s) => [s.timelineStart, s.timelineEnd, s.sourceIn])
+    ).toEqual([
+      [0, 30, 0],
+      [30, 60, 0],
+      [60, 70, 0],
+    ])
+    expect(plan[0]).toMatchObject({
+      playbackRate: 1,
+      role: "ambience",
+      url: "blob:vid",
+      volume: 1,
+    })
+    expect(new Set(plan.map((s) => s.key)).size).toBe(3)
+  })
+
+  test("a clip-less video at 2x loops twice as often", () => {
+    const layer = videoLayer()
+    layer.params = { ...layer.params, playbackRate: 2 }
+    const plan = planAudioMix({
+      assets,
+      layers: [layer],
+      timelineDuration: 20,
+    })
+    expect(plan.map((s) => [s.timelineStart, s.timelineEnd])).toEqual([
+      [0, 15],
+      [15, 20],
+    ])
+    expect(plan[0]!.playbackRate).toBe(2)
+  })
+
+  test("a clip-less video with unknown duration plays once over the timeline", () => {
+    const plan = planAudioMix({
+      assets: [{ ...asset("vid", "video"), duration: null }],
+      layers: [videoLayer()],
+      timelineDuration: 12,
+    })
+    expect(plan.map((s) => [s.timelineStart, s.timelineEnd])).toEqual([[0, 12]])
+  })
+
+  test("hidden clip-less videos stay silent", () => {
+    expect(
+      planAudioMix({
+        assets,
+        layers: [{ ...videoLayer(), visible: false }],
+        timelineDuration: 10,
+      })
+    ).toEqual([])
   })
 
   test("clipped video layers and audio clips become segments", () => {

@@ -73,6 +73,12 @@ export interface EditorRenderer {
   resize(size: Size, pixelRatio: number): void
   setPreviewFrozen(frozen: boolean): void
   waitForGpuIdle(): Promise<boolean>
+  /**
+   * Resolves the next time a shader compile or media load settles (or the
+   * pipeline otherwise changes). Lets exports wait on events instead of
+   * timers, which background tabs throttle.
+   */
+  whenResourcesChange(): Promise<void>
 }
 
 export type BuildRendererFrameInput = {

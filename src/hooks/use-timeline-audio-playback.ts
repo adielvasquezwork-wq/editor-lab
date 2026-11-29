@@ -43,7 +43,7 @@ function planSignature(segments: readonly MixSegment[]): string {
 }
 
 /**
- * Plays the timeline audio mix (audio clips + clipped video audio) during
+ * Plays the timeline audio mix (audio clips + video audio) during
  * preview, in sync with the playhead. Uses the same planner and scheduler as
  * export, so what you hear is what gets exported.
  */
@@ -66,6 +66,7 @@ export function useTimelineAudioPlayback(enabled: boolean): void {
         assets: useAssetStore.getState().assets,
         audioClips: audio.clips,
         layers: useLayerStore.getState().layers,
+        timelineDuration: useTimelineStore.getState().duration,
       })
     }
 
