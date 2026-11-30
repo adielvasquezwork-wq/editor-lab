@@ -17,6 +17,7 @@ import {
   getSupportedVideoExportConfig,
 } from "@/lib/editor/video-export-encoder"
 import { acquirePreviewRenderLock } from "@/lib/editor/preview-render-lock"
+import { nextTask, waitUntil } from "@/editorlab/export/background-safe"
 import { buildRendererFrame } from "@/renderer/contracts"
 import { createWebGPURenderer } from "@/renderer/create-webgpu-renderer"
 import { browserSupportsWebGPU } from "@/renderer/webgpu-support"
@@ -270,27 +271,142 @@ export async function exportStillImage(
   )
 }
 
-async function exportStillWithNewRenderer(
+type ExportRenderer = Awaited<ReturnType<typeof createExportRenderer>>
+
+/**
+ * The last still renderer, kept for a short while so the next still reuses
+ * its GPU device, compiled shaders and loaded media instead of building them
+ * again (most of a still's export time). Video and frame exports release it
+ * first so the GPU memory is theirs.
+ */
+type CachedStillRenderer = {
+  canvas: HTMLCanvasElement
+  idleTimer: ReturnType<typeof setTimeout> | null
+  renderer: ExportRenderer
+}
+
+const STILL_RENDERER_IDLE_MS = 60_000
+let cachedStillRenderer: CachedStillRenderer | null = null
+let stillExportQueue: Promise<unknown> = Promise.resolve()
+
+/** Frees the cached still renderer now (it also frees itself when idle). */
+export async function releaseCachedStillRenderer(): Promise<void> {
+  const cached = cachedStillRenderer
+  cachedStillRenderer = null
+
+  if (!cached) {
+    return
+  }
+
+  if (cached.idleTimer) {
+    clearTimeout(cached.idleTimer)
+  }
+
+  try {
+    cached.renderer.dispose()
+    await cached.renderer.destroyDevice()
+  } catch {
+    // A renderer whose device died can fail to dispose; drop it anyway.
+  } finally {
+    destroyHiddenRenderCanvas(cached.canvas)
+  }
+}
+
+async function takeStillRenderer(): Promise<{
+  entry: CachedStillRenderer
+  reused: boolean
+}> {
+  const cached = cachedStillRenderer
+
+  if (cached && !cached.renderer.isDeviceLost()) {
+    if (cached.idleTimer) {
+      clearTimeout(cached.idleTimer)
+      cached.idleTimer = null
+    }
+
+    return { entry: cached, reused: true }
+  }
+
+  await releaseCachedStillRenderer()
+  const canvas = createHiddenRenderCanvas()
+
+  try {
+    const renderer = await createExportRenderer(canvas)
+    cachedStillRenderer = { canvas, idleTimer: null, renderer }
+    return { entry: cachedStillRenderer, reused: false }
+  } catch (error) {
+    destroyHiddenRenderCanvas(canvas)
+    throw error
+  }
+}
+
+function exportStillWithNewRenderer(
   projectState: RenderProjectState,
   sourceRenderSize: Size,
   outputCanvas: HTMLCanvasElement,
   options: StillExportOptions
 ): Promise<Blob> {
-  const renderCanvas = createHiddenRenderCanvas()
-  const renderer = await createExportRenderer(renderCanvas)
+  // One still at a time: they share the cached renderer.
+  const run = stillExportQueue.then(() =>
+    renderStill(projectState, sourceRenderSize, outputCanvas, options)
+  )
+  stillExportQueue = run.catch(() => undefined)
+  return run
+}
+
+async function renderStill(
+  projectState: RenderProjectState,
+  sourceRenderSize: Size,
+  outputCanvas: HTMLCanvasElement,
+  options: StillExportOptions
+): Promise<Blob> {
+  // Pause the live preview so the export has the GPU to itself.
+  const releasePreviewLock = acquirePreviewRenderLock("idle")
 
   try {
-    await prewarmExportFrame(renderer, renderCanvas, projectState, {
-      cropAspectRatio: getAspectRatio(
-        projectState.compositionSize,
-        options.aspectPreset
-      ),
-      logicalSize: projectState.compositionSize,
-      renderSize: sourceRenderSize,
-      time: options.time,
-    })
+    const { entry, reused } = await takeStillRenderer()
 
-    await renderFrameToCanvas(renderer, renderCanvas, projectState, {
+    try {
+      return await renderStillWith(
+        entry,
+        projectState,
+        sourceRenderSize,
+        outputCanvas,
+        options
+      )
+    } catch (error) {
+      if (!reused) {
+        throw error
+      }
+
+      // The kept renderer went bad (e.g. its GPU device was reset while
+      // idle): retry once on a fresh one.
+      const fresh = await takeStillRenderer()
+      return await renderStillWith(
+        fresh.entry,
+        projectState,
+        sourceRenderSize,
+        outputCanvas,
+        options
+      )
+    }
+  } finally {
+    releasePreviewLock()
+  }
+}
+
+async function renderStillWith(
+  entry: CachedStillRenderer,
+  projectState: RenderProjectState,
+  sourceRenderSize: Size,
+  outputCanvas: HTMLCanvasElement,
+  options: StillExportOptions
+): Promise<Blob> {
+  const { canvas: renderCanvas, renderer } = entry
+  let healthy = false
+
+  try {
+    const frameOptions = {
       cropAspectRatio: getAspectRatio(
         projectState.compositionSize,
         options.aspectPreset
@@ -298,7 +414,14 @@ async function exportStillWithNewRenderer(
       logicalSize: projectState.compositionSize,
       renderSize: sourceRenderSize,
       time: options.time,
-    })
+    }
+    await prewarmExportFrame(renderer, renderCanvas, projectState, frameOptions)
+    await renderFrameToCanvas(
+      renderer,
+      renderCanvas,
+      projectState,
+      frameOptions
+    )
     cropCanvasToAspect(
       renderCanvas,
       outputCanvas,
@@ -312,11 +435,19 @@ async function exportStillWithNewRenderer(
       throw new Error("Could not build the export image.")
     }
 
+    healthy = !renderer.isDeviceLost()
     return blob
   } finally {
-    renderer.dispose()
-    await renderer.destroyDevice()
-    destroyHiddenRenderCanvas(renderCanvas)
+    if (healthy && cachedStillRenderer === entry) {
+      entry.idleTimer = setTimeout(() => {
+        if (cachedStillRenderer === entry) {
+          void releaseCachedStillRenderer()
+        }
+      }, STILL_RENDERER_IDLE_MS)
+    } else if (cachedStillRenderer === entry) {
+      // A failed export may leave the renderer in a bad state: start fresh.
+      await releaseCachedStillRenderer()
+    }
   }
 }
 
@@ -578,6 +709,7 @@ async function runFrameSequenceExport(
       options.aspectPreset
     )
     const totalFrames = Math.max(1, Math.round(options.duration * options.fps))
+    await releaseCachedStillRenderer()
     renderer = await createExportRenderer(renderCanvas)
 
     await prewarmExportFrame(renderer, renderCanvas, projectState, {
@@ -709,6 +841,7 @@ async function runVideoExport(
     outputCanvas.height = exportSize.height
 
     const totalFrames = Math.max(1, Math.round(options.duration * options.fps))
+    await releaseCachedStillRenderer()
     renderer = await createExportRenderer(renderCanvas)
     encoder = await createVideoExportEncoder({
       audio: preparedAudio
@@ -979,16 +1112,11 @@ async function prewarmExportFrame(
     bootstrapPasses: true,
   })
 
-  const maxWaitMs = 30_000
-  const pollInterval = 10
-  const startedAt = performance.now()
-
-  while (
-    renderer.hasPendingResources() &&
-    performance.now() - startedAt < maxWaitMs
-  ) {
-    await wait(pollInterval)
-  }
+  // Event driven: timers are throttled in background tabs.
+  await waitUntil(() => !renderer.hasPendingResources(), {
+    changed: () => renderer.whenResourcesChange(),
+    timeoutMs: 30_000,
+  })
 
   await renderFrameToCanvas(renderer, canvas, projectState, {
     ...options,
@@ -1118,13 +1246,12 @@ function resolveExportTime(
   return Math.max(0, Math.min(duration, time))
 }
 
-function wait(durationMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, durationMs)
-  })
-}
-
 function waitForPresentedFrame(): Promise<void> {
+  // Hidden tabs never run requestAnimationFrame: don't wait on it there.
+  if (document.hidden) {
+    return nextTask()
+  }
+
   return new Promise((resolve) => {
     const timer = window.setTimeout(resolve, 250)
 

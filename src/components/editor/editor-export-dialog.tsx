@@ -316,8 +316,9 @@ export function EditorExportDialog({
   }, [assets, audioSourceRef])
   const audioClips = useAudioStore((state) => state.clips)
   const hasTimelineAudio = useMemo(
-    () => planAudioMix({ assets, audioClips, layers }).length > 0,
-    [assets, audioClips, layers]
+    () =>
+      planAudioMix({ assets, audioClips, layers, timelineDuration }).length > 0,
+    [assets, audioClips, layers, timelineDuration]
   )
   const audioAvailable = exportAudioUrl !== null || hasTimelineAudio
   const [includeAudio, setIncludeAudio] = useState(true)
@@ -2304,6 +2305,7 @@ function buildExportAudioMix() {
     assets: useAssetStore.getState().assets,
     audioClips: audio.clips,
     layers: useLayerStore.getState().layers,
+    timelineDuration: useTimelineStore.getState().duration,
   })
   return segments.length > 0
     ? { ducking: audio.ducking ?? DEFAULT_AUDIO_DUCKING, segments }

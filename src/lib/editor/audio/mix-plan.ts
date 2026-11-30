@@ -27,6 +27,9 @@ export interface MixSegment {
   volume: number
 }
 
+/** Most passes planned for one looping (clip-less) video. */
+const MAX_LOOP_SEGMENTS = 256
+
 export interface GainPoint {
   gain: number
   time: number
@@ -36,6 +39,11 @@ export function planAudioMix(input: {
   assets: readonly EditorAsset[]
   audioClips?: readonly AudioClip[] | null
   layers: readonly EditorLayer[]
+  /**
+   * Timeline length in seconds. Videos without a clip span the whole
+   * timeline, so they only get audio when this is given.
+   */
+  timelineDuration?: number
 }): MixSegment[] {
   const assetById = new Map(input.assets.map((asset) => [asset.id, asset]))
   const segments: MixSegment[] = []
@@ -63,40 +71,86 @@ export function planAudioMix(input: {
 
   for (const layer of input.layers) {
     const clip = layer.clip
-    // Only clipped video layers carry audio: legacy (looping) video layers
-    // stay silent exactly as before.
+
     if (
-      !clip ||
       (layer.type !== "video" && layer.type !== "plane") ||
       !layer.visible ||
       layer.unavailableLayer ||
       !layer.assetId ||
-      clip.audioRole === "mute"
+      clip?.audioRole === "mute"
     ) {
       continue
     }
 
     const asset = assetById.get(layer.assetId)
-    const volume = clip.volume ?? 1
+    const volume = clip?.volume ?? 1
 
     if (!asset?.url || asset.kind !== "video" || volume <= 0) {
       continue
     }
 
-    const rate = layer.params.playbackRate
+    const rawRate = layer.params.playbackRate
+    const playbackRate =
+      typeof rawRate === "number" && Number.isFinite(rawRate) && rawRate > 0
+        ? Math.max(0.1, rawRate)
+        : 1
 
-    segments.push({
-      fadeIn: clip.fadeIn,
-      fadeOut: clip.fadeOut,
-      key: `layer:${layer.id}`,
-      playbackRate: typeof rate === "number" && rate > 0 ? rate : 1,
-      role: clip.audioRole ?? "ambience",
-      sourceIn: clip.sourceIn,
-      timelineEnd: clip.end,
-      timelineStart: clip.start,
-      url: asset.url,
-      volume,
-    })
+    if (clip) {
+      segments.push({
+        fadeIn: clip.fadeIn,
+        fadeOut: clip.fadeOut,
+        key: `layer:${layer.id}`,
+        playbackRate,
+        role: clip.audioRole ?? "ambience",
+        sourceIn: clip.sourceIn,
+        timelineEnd: clip.end,
+        timelineStart: clip.start,
+        url: asset.url,
+        volume,
+      })
+      continue
+    }
+
+    // A video without a clip covers the whole timeline and loops (the
+    // picture wraps at the source duration), so its sound does too: one
+    // segment per pass through the source.
+    const timelineDuration = input.timelineDuration ?? 0
+
+    if (!(timelineDuration > 0)) {
+      continue
+    }
+
+    const loopLength =
+      asset.duration && asset.duration > 0
+        ? asset.duration / playbackRate
+        : timelineDuration
+    // Cap the passes so a very short clip on a long timeline stays cheap.
+    const passes = Math.min(
+      MAX_LOOP_SEGMENTS,
+      Math.ceil(timelineDuration / loopLength - 1e-9)
+    )
+
+    for (let pass = 0; pass < passes; pass++) {
+      const timelineStart = pass * loopLength
+      const timelineEnd = Math.min(timelineDuration, timelineStart + loopLength)
+
+      if (!(timelineEnd > timelineStart)) {
+        break
+      }
+
+      segments.push({
+        fadeIn: 0,
+        fadeOut: 0,
+        key: `layer:${layer.id}:${pass}`,
+        playbackRate,
+        role: "ambience",
+        sourceIn: 0,
+        timelineEnd,
+        timelineStart,
+        url: asset.url,
+        volume,
+      })
+    }
   }
 
   return segments.sort((a, b) => a.timelineStart - b.timelineStart)

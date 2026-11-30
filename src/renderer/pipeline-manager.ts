@@ -1,3 +1,4 @@
+import { nextTask } from "@/editorlab/export/background-safe"
 import {
   type CompositionNode,
   flattenComposition,
@@ -198,9 +199,38 @@ export class PipelineManager {
   private activePassesDirty = true
   private dirty = true
 
+  private resourceWaiters: (() => void)[] = []
+  private resourceFlushScheduled = false
+
   private markDirty(): void {
     this.dirty = true
     this.activePassesDirty = true
+    this.scheduleResourceWaiters()
+  }
+
+  /**
+   * Resolves the waiters on the next task, so the bookkeeping that follows a
+   * markDirty() (e.g. a `finally` clearing a pending load) has run by then.
+   */
+  private scheduleResourceWaiters(): void {
+    if (this.resourceWaiters.length === 0 || this.resourceFlushScheduled) {
+      return
+    }
+
+    this.resourceFlushScheduled = true
+    void nextTask().then(() => {
+      this.resourceFlushScheduled = false
+      const waiters = this.resourceWaiters
+      this.resourceWaiters = []
+      for (const resolve of waiters) resolve()
+    })
+  }
+
+  /** See EditorRenderer.whenResourcesChange. */
+  whenResourcesChange(): Promise<void> {
+    return new Promise((resolve) => {
+      this.resourceWaiters.push(resolve)
+    })
   }
 
   private width: number
