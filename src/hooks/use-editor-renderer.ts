@@ -424,9 +424,10 @@ export function useEditorRenderer() {
             viewportSize: editorState.canvasSize,
           })
 
-          await renderer.prepareForExportFrame(
+          await renderer.prepareForPreviewFrame(
             timelineState.currentTime,
-            timelineState.loop
+            timelineState.loop,
+            timelineState.isPlaying && !frozen
           )
 
           if (isDisposed) {

@@ -28,6 +28,21 @@ export interface LayerClip {
   volume?: number
   /** Video clips: mix role of the source audio (default "ambience"). */
   audioRole?: AudioClipRole | "mute"
+  /** Edit timeline video track (0 = V1, higher stacks on top). */
+  track?: number
+}
+
+/** Highest track index (exclusive) the edit timeline uses. */
+export const MAX_EDIT_TRACKS = 32
+
+/** Validates a saved track index. */
+export function normalizeTrackIndex(value: unknown): number | undefined {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value < MAX_EDIT_TRACKS
+    ? value
+    : undefined
 }
 
 /** Shortest clip the editor will create by trimming or splitting. */
@@ -72,6 +87,12 @@ export function normalizeLayerClip(value: unknown): LayerClip | null {
 
   if (record.audioRole === "mute" || isAudioClipRole(record.audioRole)) {
     clip.audioRole = record.audioRole
+  }
+
+  const track = normalizeTrackIndex(record.track)
+
+  if (track !== undefined) {
+    clip.track = track
   }
 
   return clip

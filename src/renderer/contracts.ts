@@ -69,6 +69,11 @@ export interface EditorRenderer {
   initialize(): Promise<void>
   isDeviceLost(): boolean
   prepareForExportFrame(time: number, loop: boolean): Promise<void>
+  prepareForPreviewFrame(
+    time: number,
+    loop: boolean,
+    playing: boolean
+  ): Promise<void>
   render(frame: RendererFrame): void
   resize(size: Size, pixelRatio: number): void
   setPreviewFrozen(frozen: boolean): void

@@ -1,5 +1,8 @@
 import * as THREE from "three/webgpu"
 import { getClipSourceTime, isTimeInClip } from "@/lib/editor/clip"
+
+/** A clip starting within this many seconds is cued up while playing. */
+const PREVIEW_PREROLL_SECONDS = 1
 import {
   clamp,
   dFdx,
@@ -584,6 +587,50 @@ export class MediaPass extends PassNode {
     await this.videoHandle.prepareFrame(
       getClipSourceTime(clip, time, this.playbackRate) / this.playbackRate
     )
+  }
+
+  override async preparePreviewFrame(
+    time: number,
+    _loop: boolean,
+    playing: boolean,
+    active: boolean
+  ): Promise<void> {
+    const handle = this.videoHandle
+
+    if (!handle) {
+      return
+    }
+
+    const clip = this.clip
+
+    if (!active) {
+      // Off screen: stop decoding, but cue up a clip that starts soon.
+      const lead = clip ? clip.start - time : Number.POSITIVE_INFINITY
+
+      if (playing && clip && lead > 0 && lead <= PREVIEW_PREROLL_SECONDS) {
+        handle.setLoop(false)
+        handle.holdAt(clip.sourceIn)
+      } else {
+        handle.idle()
+      }
+
+      return
+    }
+
+    // Paused/scrubbing, or stepped/frozen timing: exact frames, as export.
+    if (!playing || this.timeModifiers.length > 0) {
+      await this.prepareForExportFrame(time)
+      return
+    }
+
+    if (clip) {
+      handle.setLoop(false)
+      handle.syncLive(getClipSourceTime(clip, time, this.playbackRate))
+      return
+    }
+
+    handle.setLoop(true)
+    handle.syncLive(Math.max(0, time) * this.playbackRate)
   }
 
   override dispose(): void {

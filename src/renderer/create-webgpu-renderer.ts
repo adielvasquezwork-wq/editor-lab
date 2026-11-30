@@ -177,6 +177,10 @@ export async function createWebGPURenderer(
       return pipeline?.whenResourcesChange() ?? Promise.resolve()
     },
 
+    async prepareForPreviewFrame(time: number, loop: boolean, playing: boolean) {
+      await pipeline?.prepareForPreviewFrame(time, loop, playing)
+    },
+
     async prepareForExportFrame(time: number, loop: boolean) {
       await pipeline?.prepareForExportFrame(time, loop)
     },

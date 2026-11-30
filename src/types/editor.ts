@@ -760,6 +760,8 @@ export interface ProjectPresetConfig {
     frameRate?: number
     /** Timeline markers; absent in older files. */
     markers?: TimelineMarker[]
+    /** Narration script beats; absent in older files. */
+    script?: { end: number; id: string; note?: string; start: number; text: string }[]
   }
   version: number
 }

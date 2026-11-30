@@ -29,7 +29,12 @@ import {
 import { AudioMeterIcon } from "@/components/editor/audio-link-button"
 import { AudioSourceControl } from "@/components/editor/audio-source-control"
 import { AudioEnvelopeBackdrop } from "@/components/editor/timeline/audio-envelope-backdrop"
-import { TimelineClipTrack } from "@/components/editor/timeline/timeline-clip-track"
+import { EditTimeline } from "@/editorlab/edit/edit-timeline"
+import {
+  MIN_EDIT_PANEL_HEIGHT,
+  useEditUiStore,
+  type TimelineWorkspace,
+} from "@/editorlab/edit/ui-store"
 import { CurveEditorPopover } from "@/components/editor/curve-editor"
 import { FloatingDesktopPanel } from "@/components/editor/floating-desktop-panel"
 import { GlassPanel } from "@/components/ui/glass-panel"
@@ -385,7 +390,11 @@ function TimelineTransport({
   onToggleLoop,
   onToggleMonitor,
   onTogglePlaying,
+  onWorkspaceChange,
+  workspace,
 }: {
+  onWorkspaceChange: (workspace: TimelineWorkspace) => void
+  workspace: TimelineWorkspace
   autoKey: boolean
   currentTime: number
   duration: number
@@ -410,6 +419,38 @@ function TimelineTransport({
         expanded ? "min-h-[31px]" : "min-h-7"
       )}
     >
+      <div
+        aria-label="Timeline workspace"
+        className="inline-flex items-center gap-0.5 rounded-[9px] bg-[var(--ds-color-surface-control)] p-0.5"
+        role="tablist"
+      >
+        {(
+          [
+            ["edit", "Edit", "Cut footage, audio and script on tracks"],
+            ["keys", "Keys", "Keyframes and animated properties"],
+          ] as const
+        ).map(([value, label, hint]) => (
+          <IconButton
+            aria-label={hint}
+            aria-selected={workspace === value}
+            className="h-6 w-auto px-2.5 text-[11.5px]"
+            key={value}
+            onClick={() => onWorkspaceChange(value)}
+            role="tab"
+            selected={workspace === value && expanded}
+            tooltip={hint}
+            uiSound="none"
+          >
+            {label}
+          </IconButton>
+        ))}
+      </div>
+
+      <span
+        aria-hidden="true"
+        className="block h-4 w-px shrink-0 rounded-full bg-[var(--ds-border-divider)]"
+      />
+
       <div className="inline-flex items-center gap-1">
         <IconButton
           aria-label={isPlaying ? "Pause playback" : "Play timeline"}
@@ -601,6 +642,8 @@ function CurveEditorOverlayControl({
 
 export function EditorTimelineOverlay() {
   const reduceMotion = useReducedMotion() ?? false
+  const workspace = useEditUiStore((state) => state.workspace)
+  const editPanelHeight = useEditUiStore((state) => state.panelHeight)
   const immersiveCanvas = useEditorStore((state) => state.immersiveCanvas)
   const timelinePanelOpen = useEditorStore((state) => state.timelinePanelOpen)
   const timelineAutoKey = useEditorStore((state) => state.timelineAutoKey)
@@ -753,12 +796,40 @@ export function EditorTimelineOverlay() {
   useEffect(() => {
     const previousHasVideoLayer = previousHasVideoLayerRef.current
 
-    if (hasVideoLayer && previousHasVideoLayer !== true && !isPlaying) {
+    // Editing: importing footage must not start playback.
+    if (
+      workspace !== "edit" &&
+      hasVideoLayer &&
+      previousHasVideoLayer !== true &&
+      !isPlaying
+    ) {
       setPlaying(true)
     }
 
     previousHasVideoLayerRef.current = hasVideoLayer
-  }, [hasVideoLayer, isPlaying, setPlaying])
+  }, [hasVideoLayer, isPlaying, setPlaying, workspace])
+
+  // Docked edit panel: pinned to the bottom (drop any old drag offset), and
+  // open on the first visit so the editor starts in editing mode.
+  const editDockedNow = workspace === "edit" && timelinePanelOpen
+  useEffect(() => {
+    if (editDockedNow) {
+      useEditorStore.getState().setFloatingPanelOffset("timeline", 0, 0)
+    }
+  }, [editDockedNow])
+  useEffect(() => {
+    try {
+      if (
+        useEditUiStore.getState().workspace === "edit" &&
+        !localStorage.getItem("editorlab-edit-opened")
+      ) {
+        localStorage.setItem("editorlab-edit-opened", "1")
+        useEditorStore.getState().setTimelinePanelOpen(true)
+      }
+    } catch {
+      // Storage unavailable: leave the panel as it is.
+    }
+  }, [])
 
   useEffect(() => {
     if (!(timelinePanelOpen && selectedLayer)) {
@@ -1280,12 +1351,30 @@ export function EditorTimelineOverlay() {
   const selectedTrack =
     layerTracks.find((track) => track.id === selectedTrackId) ?? null
   const progress = duration > 0 ? clamp(currentTime / duration, 0, 1) : 0
-  const shellWidth = timelinePanelOpen
-    ? Math.min(EXPANDED_SHELL_WIDTH, Math.max(640, viewportSize.width - 96))
-    : Math.min(COLLAPSED_SHELL_WIDTH, Math.max(360, viewportSize.width - 48))
-  const shellHeight = timelinePanelOpen
-    ? Math.min(EXPANDED_SHELL_HEIGHT, Math.max(220, viewportSize.height - 268))
-    : COLLAPSED_SHELL_HEIGHT
+  const editDocked = workspace === "edit" && timelinePanelOpen
+  const editHeight = Math.max(
+    MIN_EDIT_PANEL_HEIGHT,
+    Math.min(editPanelHeight, viewportSize.height - 180)
+  )
+  let shellWidth = Math.min(
+    COLLAPSED_SHELL_WIDTH,
+    Math.max(360, viewportSize.width - 48)
+  )
+  let shellHeight = COLLAPSED_SHELL_HEIGHT
+
+  if (editDocked) {
+    shellWidth = Math.max(360, viewportSize.width - 24)
+    shellHeight = editHeight
+  } else if (timelinePanelOpen) {
+    shellWidth = Math.min(
+      EXPANDED_SHELL_WIDTH,
+      Math.max(640, viewportSize.width - 96)
+    )
+    shellHeight = Math.min(
+      EXPANDED_SHELL_HEIGHT,
+      Math.max(220, viewportSize.height - 268)
+    )
+  }
   const expandedBodyHeight = Math.max(0, shellHeight - COLLAPSED_SHELL_HEIGHT)
   const marqueeStyle =
     dragState?.type === "marquee" && trackCanvasRef.current
@@ -1388,7 +1477,10 @@ export function EditorTimelineOverlay() {
               ? { height: shellHeight, opacity: 1, width: shellWidth }
               : { height: shellHeight, opacity: 1, width: shellWidth, y: 0 }
           }
-          className="pointer-events-auto max-h-[min(380px,calc(100vh-268px))] origin-bottom"
+          className={cn(
+            "pointer-events-auto relative origin-bottom",
+            !editDocked && "max-h-[min(380px,calc(100vh-268px))]"
+          )}
           data-timeline-shell=""
           initial={false}
           transition={
@@ -1407,6 +1499,7 @@ export function EditorTimelineOverlay() {
             data-toolbar=""
             variant="panel"
           >
+            {editDocked ? <EditPanelResizeHandle /> : null}
             <div
               className={cn(
                 "border-b border-[var(--ds-border-divider)] p-bar transition-[border-color] duration-160 ease-[var(--ease-out-cubic)]",
@@ -1430,6 +1523,11 @@ export function EditorTimelineOverlay() {
                 onToggleLoop={() => setLoop(!loop)}
                 onToggleMonitor={toggleAudioEnabled}
                 onTogglePlaying={togglePlaying}
+                onWorkspaceChange={(next) => {
+                  useEditUiStore.getState().setWorkspace(next)
+                  if (!timelinePanelOpen) toggleTimelinePanel()
+                }}
+                workspace={workspace}
               />
             </div>
 
@@ -1449,6 +1547,21 @@ export function EditorTimelineOverlay() {
                     }
               }
             >
+              {workspace === "edit" ? (
+                <div
+                  aria-hidden={!timelinePanelOpen}
+                  className={cn(
+                    "flex h-full min-h-0 flex-1 overflow-hidden",
+                    !timelinePanelOpen && "pointer-events-none"
+                  )}
+                >
+                  {timelinePanelOpen ? (
+                    <div className="flex min-w-0 flex-1" data-floating-no-drag="true">
+                      <EditTimeline />
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
               <div
                 aria-hidden={!timelinePanelOpen}
                 className={cn(
@@ -1670,7 +1783,6 @@ export function EditorTimelineOverlay() {
                     ))}
                   </div>
 
-                  <TimelineClipTrack duration={duration} />
 
                   <div
                     className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
@@ -1900,10 +2012,45 @@ export function EditorTimelineOverlay() {
                   ) : null}
                 </div>
               </div>
+              )}
             </motion.div>
           </GlassPanel>
         </motion.div>
       )}
     </FloatingDesktopPanel>
+  )
+}
+
+/** Drag the top edge of the docked edit panel to resize it. */
+function EditPanelResizeHandle() {
+  return (
+    <hr
+      aria-label="Resize timeline"
+      aria-orientation="horizontal"
+      className="absolute inset-x-0 top-0 z-50 m-0 h-[6px] cursor-ns-resize border-0 hover:bg-[var(--ds-border-active)]"
+      data-floating-no-drag="true"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        const startY = event.clientY
+        const startHeight = useEditUiStore.getState().panelHeight
+        const move = (moveEvent: PointerEvent) => {
+          useEditUiStore
+            .getState()
+            .setPanelHeight(
+              Math.min(
+                window.innerHeight - 180,
+                startHeight + (startY - moveEvent.clientY)
+              )
+            )
+        }
+        const up = () => {
+          window.removeEventListener("pointermove", move)
+          window.removeEventListener("pointerup", up)
+        }
+        window.addEventListener("pointermove", move)
+        window.addEventListener("pointerup", up)
+      }}
+    />
   )
 }

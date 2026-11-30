@@ -8,6 +8,7 @@ export interface TimelineTrigger {
   frameRate?: unknown
   loop: unknown
   markers?: unknown
+  scriptBeats?: unknown
   tracks: unknown
 }
 
@@ -38,7 +39,8 @@ export function timelineChanged(
     a.duration !== b.duration ||
     a.loop !== b.loop ||
     a.frameRate !== b.frameRate ||
-    a.markers !== b.markers
+    a.markers !== b.markers ||
+    a.scriptBeats !== b.scriptBeats
   )
 }
 

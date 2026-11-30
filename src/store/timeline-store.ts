@@ -34,12 +34,18 @@ import {
   getParameterDefinition,
 } from "@/lib/editor/parameter-schema"
 import { getLayerDefinition } from "@/lib/editor/config/layer-registry"
+import {
+  normalizeScriptBeats,
+  type ScriptBeat,
+} from "@/editorlab/script/script"
 
 export interface TimelineStoreState extends TimelineStateSnapshot {
   /** Project frame rate (frame stepping, timecode, stepped-timing default). */
   frameRate: number
   /** Named points (cuts, beats), kept sorted by time. */
   markers: TimelineMarker[]
+  /** Narration script beats (edit timeline script lane), sorted by time. */
+  scriptBeats: ScriptBeat[]
   frozen: boolean
   lastRenderedClockTime: number
 }
@@ -110,6 +116,7 @@ export interface TimelineStoreActions {
     patch: Partial<Pick<TimelineMarker, "label" | "time">>
   ) => void
   setMarkers: (markers: TimelineMarker[]) => void
+  setScriptBeats: (beats: ScriptBeat[]) => void
   /** Moves the playhead to the next (+1) or previous (-1) marker and pauses. */
   jumpToMarker: (direction: 1 | -1) => boolean
   /** Moves the playhead by whole frames at the project frame rate and pauses. */
@@ -390,6 +397,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => ({
   frameRate: DEFAULT_FRAME_RATE,
   frozen: false,
   markers: [],
+  scriptBeats: [],
   isPlaying: true,
   lastRenderedClockTime: 0,
   loop: true,
@@ -504,6 +512,10 @@ export const useTimelineStore = create<TimelineStore>((set, get) => ({
         )
       ),
     }))
+  },
+
+  setScriptBeats: (beats) => {
+    set({ scriptBeats: normalizeScriptBeats(beats) })
   },
 
   setMarkers: (markers) => {
