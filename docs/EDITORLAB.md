@@ -5,6 +5,49 @@ forked from basement's Shader Lab. Frames render deterministically: the same
 time always gives the same pixels, so the output can feed HyperFrames and
 re-render on demand. Everything new lives in `src/editorlab/`.
 
+## Editing
+
+The bottom panel has two tabs: **Edit** (the editor, docked full width;
+drag its top edge to resize) and **Keys** (keyframes). In Edit the viewer
+sits above the timeline.
+
+- **Media bin** (left): import footage, stills, narration and music (button
+  or drop files). Drag an item onto a track, or double-click / `+` to add it
+  after the last clip. Large (above 1080p) clips offer **Proxies**: light
+  H.264 copies for smooth preview; exports always read the originals.
+- **Tracks**: V1, V2, … (higher tracks render on top; every clip is a layer,
+  so all effects work on it) and A1 Narration, A2 Music, A3 Ambience (audio
+  files go to a track by name: "VO" / "voice" / "narration" → A1,
+  "amb" / "sfx" → A3, else A2). Eye / lock per video track, mute per audio
+  track. Layers without a clip (backgrounds, a whole-video grade) are
+  listed as **Always on**; drag one onto a track to give it a start and end.
+- **Clips** show filmstrips and waveforms. Drag to move (across tracks too),
+  drag an edge to trim. Dropping or extending onto another clip overwrites
+  it. Snapping (`S`) catches clip edges, the playhead, markers and script
+  beats; everything lands on whole frames.
+- **Script to timeline** (Script button): paste the narration; each
+  paragraph becomes a beat on the Script lane, long ones split at sentences.
+  `[directions]` and `# lines` become the beat's note. Lay the beats out
+  from the playhead at a reading speed (150 wpm default) or **Fit to
+  narration** (spread over the A1 clips by word count). Drag a beat's right
+  edge to retime it; "Markers from beats" adds markers. Saved in the `.lab`.
+- **Preview**: while playing, on-screen video plays natively in sync with
+  the playhead and off-screen clips stop decoding; paused or scrubbing shows
+  exact frames. "Preview: Half" renders the viewer at lower resolution.
+
+| Key | Action |
+|---|---|
+| `Space` (tap) | Play / pause (hold `Space` and drag still pans the canvas) |
+| `J` `K` `L` | Play backwards / stop / play |
+| `V` / `C` | Select / blade tool |
+| `B` or `⌘K` / `Ctrl+K` | Cut at the playhead (selected clips under it, else every clip under it) |
+| `Q` / `W` | Trim the clip under the playhead so it starts / ends at the playhead, closing the gap |
+| `Delete` / `Shift+Delete` | Delete / ripple delete (closes the gap on that track only, so narration stays put) |
+| `Alt+←` `Alt+→` | Nudge selected clips a frame (`Shift`: ten) |
+| `↑` `↓` | Previous / next edit point |
+| `=` `-` `\` | Zoom in / out / fit (or `Ctrl`/`⌘` + wheel) |
+| Ripple button (or hold `Alt` while trimming) | Trims push or pull the later clips on the track |
+
 ## Timing
 
 | Feature | Where | Notes |
@@ -14,7 +57,6 @@ re-render on demand. Everything new lives in `src/editorlab/`.
 | Stepped timing | Properties → Stepped timing | On 2s / 3s / 4s / 8s per layer or group; everything inside holds, the rest keeps full rate (refs B1–B5). |
 | Freeze frame | Properties → Freeze frame | Holds the frame at a time for a length, then resumes from where it paused (ref C3). |
 | Markers | `M` adds one at the playhead, `Shift+M` removes it, `[` `]` jump; click a pin to go, double-click to rename, shift-click to remove | Saved in the `.lab` file. The Video and Frames export tabs offer "From markers" to export the range between the markers around the playhead. |
-| Clips, cuts, ripple delete, subtitles | Timeline | From the earlier editing work. |
 
 Time modifiers chain outermost group first: group step → own freeze → own
 step. Video seeks, keyframes, clip in/out and shader time all use the

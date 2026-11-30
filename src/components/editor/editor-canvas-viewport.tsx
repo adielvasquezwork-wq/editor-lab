@@ -1,5 +1,6 @@
 "use client"
 
+import { useDockedTimelineSpace } from "@/editorlab/edit/use-docked-layout"
 import {
   type DragEvent,
   type PointerEvent as ReactPointerEvent,
@@ -58,6 +59,9 @@ import { findTextLayerToEdit, useTextEditStore } from "@/store/text-edit-store"
 import { useThemeStore } from "@/store/theme-store"
 
 export function EditorCanvasViewport() {
+  // Editing: the viewer sits between the top bar and the docked timeline.
+  const dockedSpace = useDockedTimelineSpace()
+  const viewerInsets = dockedSpace > 0 ? { bottom: dockedSpace, top: 64 } : null
   const { canvasRef, fallbackMessage, isReady, viewportRef } =
     useEditorRenderer()
 
@@ -367,6 +371,7 @@ export function EditorCanvasViewport() {
         aria-label="Canvas viewport"
         style={{
           cursor: viewportCursor,
+          ...(viewerInsets ?? {}),
         }}
         onDoubleClick={(event) => {
           if (isSpacePressed || !isReady) return

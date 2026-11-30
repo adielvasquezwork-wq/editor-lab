@@ -51,7 +51,12 @@ export function planAudioMix(input: {
   for (const clip of input.audioClips ?? []) {
     const asset = assetById.get(clip.assetId)
 
-    if (!asset?.url || clip.volume <= 0 || asset.status === "error") {
+    if (
+      !asset?.url ||
+      clip.volume <= 0 ||
+      clip.muted ||
+      asset.status === "error"
+    ) {
       continue
     }
 

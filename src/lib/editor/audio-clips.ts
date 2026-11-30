@@ -19,6 +19,10 @@ export interface AudioClip {
   start: number
   /** Linear gain, 0..2 (1 = unity). */
   volume: number
+  /** Edit timeline audio track (0 = A1). */
+  track?: number
+  /** Silenced (its track is muted). */
+  muted?: boolean
 }
 
 export interface AudioDucking {
@@ -81,6 +85,13 @@ export function normalizeAudioClip(value: unknown): AudioClip | null {
     sourceIn: Math.max(0, finite(record.sourceIn, 0)),
     start,
     volume: Math.min(MAX_CLIP_VOLUME, Math.max(0, finite(record.volume, 1))),
+    ...(typeof record.track === "number" &&
+    Number.isInteger(record.track) &&
+    record.track >= 0 &&
+    record.track < 32
+      ? { track: record.track }
+      : {}),
+    ...(record.muted === true ? { muted: true } : {}),
   }
 }
 

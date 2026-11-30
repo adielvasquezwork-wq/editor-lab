@@ -64,9 +64,18 @@ export const useProxyStore = create<ProxyStoreState>((set, get) => ({
         1,
         PROXY_LONG_EDGE / Math.max(track.displayWidth, track.displayHeight)
       )
+      const width = evenDimension(track.displayWidth * scale)
+      const height = evenDimension(track.displayHeight * scale)
+      // H.264 is hardware-encoded on most machines (far faster than VP9,
+      // which is usually software); VP9/WebM is the fallback.
+      const avc = await mediabunny
+        .canEncodeVideo("avc", { height, width })
+        .catch(() => false)
       const target = new mediabunny.BufferTarget()
       const output = new mediabunny.Output({
-        format: new mediabunny.WebMOutputFormat(),
+        format: avc
+          ? new mediabunny.Mp4OutputFormat({ fastStart: "in-memory" })
+          : new mediabunny.WebMOutputFormat(),
         target,
       })
       const conversion = await mediabunny.Conversion.init({
@@ -75,12 +84,12 @@ export const useProxyStore = create<ProxyStoreState>((set, get) => ({
         output,
         video: {
           bitrate: mediabunny.QUALITY_MEDIUM,
-          codec: "vp9",
+          codec: avc ? "avc" : "vp9",
           // Both sides are derived from the source aspect, so fill is exact.
           fit: "fill",
-          height: evenDimension(track.displayHeight * scale),
+          height,
           keyFrameInterval: PROXY_KEYFRAME_SECONDS,
-          width: evenDimension(track.displayWidth * scale),
+          width,
         },
       })
 
@@ -100,7 +109,7 @@ export const useProxyStore = create<ProxyStoreState>((set, get) => ({
       }
 
       const url = URL.createObjectURL(
-        new Blob([target.buffer], { type: "video/webm" })
+        new Blob([target.buffer], { type: avc ? "video/mp4" : "video/webm" })
       )
       setEntry({ status: "ready", url })
     } catch (error) {

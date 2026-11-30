@@ -670,6 +670,29 @@ export class PipelineManager {
     )
   }
 
+  /**
+   * Preview: every pass gets its media ready for `time`. While playing,
+   * video plays natively and off-screen clips stop decoding; paused, frames
+   * are exact (the export path).
+   */
+  async prepareForPreviewFrame(
+    time: number,
+    loop: boolean,
+    playing: boolean
+  ): Promise<void> {
+    await Promise.all(
+      this.passes
+        .filter((pass) => !this.compilingPasses.has(pass.layerId))
+        .map((pass) => {
+          const passTime = pass.mapTime(time)
+          const active =
+            pass.enabled ||
+            (pass.clip !== null && isTimeInClip(pass.clip, passTime))
+          return pass.preparePreviewFrame(passTime, loop, playing, active)
+        })
+    )
+  }
+
   dispose(): void {
     this.rtA.dispose()
     this.rtB.dispose()

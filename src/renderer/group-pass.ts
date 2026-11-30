@@ -76,6 +76,24 @@ export class GroupPass extends PassNode {
     )
   }
 
+  override async preparePreviewFrame(
+    time: number,
+    loop: boolean,
+    playing: boolean,
+    active: boolean
+  ): Promise<void> {
+    await Promise.all(
+      this.children.map((pass) =>
+        pass.preparePreviewFrame(
+          pass.mapTime(time),
+          loop,
+          playing,
+          active && this.isActive(pass)
+        )
+      )
+    )
+  }
+
   override render(
     renderer: THREE.WebGPURenderer,
     inputTexture: THREE.Texture,

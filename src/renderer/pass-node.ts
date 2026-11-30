@@ -270,6 +270,23 @@ export class PassNode {
     // Default pass has no export-specific media work.
   }
 
+  /**
+   * Preview counterpart of prepareForExportFrame, called every preview frame
+   * for every pass. `active` says whether the pass renders this frame;
+   * `playing` whether the timeline is playing (media may then play natively
+   * instead of decoding exact frames). Default: the export preparation.
+   */
+  async preparePreviewFrame(
+    time: number,
+    loop: boolean,
+    _playing: boolean,
+    active: boolean
+  ): Promise<void> {
+    if (active) {
+      await this.prepareForExportFrame(time, loop)
+    }
+  }
+
   dispose(): void {
     this.effectSwapGeneration += 1
     this.bloomCompositor?.dispose()

@@ -18,14 +18,30 @@ export interface ImageTextureSource {
 
 export interface VideoHandle {
   dispose: () => void
+  /**
+   * Preview: pause and hold `sourceTime` (seconds into the source), so a
+   * clip about to start shows its first frame without a late seek.
+   */
+  holdAt: (sourceTime: number) => void
+  /** Preview: the clip is off screen; stop decoding. */
+  idle: () => void
   prepareFrame: (time: number) => Promise<void>
   setFrozen: (frozen: boolean) => Promise<void>
   setLoop: (loop: boolean) => void
   setPlaybackMode: (mode: VideoPlaybackMode) => Promise<void>
   setPlaybackRate: (rate: number) => void
+  /**
+   * Preview playback: the element plays natively (hardware decode, no
+   * per-frame seeks) and is re-seeked only when it drifts from `sourceTime`
+   * (seconds into the source) by more than LIVE_DRIFT_SECONDS.
+   */
+  syncLive: (sourceTime: number) => void
   texture: THREE.VideoTexture
   video: HTMLVideoElement
 }
+
+/** How far native preview playback may drift before it is re-seeked. */
+const LIVE_DRIFT_SECONDS = 0.15
 
 function clampPlaybackRate(rate: number): number {
   if (!Number.isFinite(rate)) {
@@ -86,6 +102,11 @@ async function waitForSeek(video: HTMLVideoElement): Promise<void> {
 
       video.addEventListener("loadeddata", handleLoadedData, { once: true })
     })
+  }
+
+  // Hidden tabs never run requestAnimationFrame (exports keep going there).
+  if (document.hidden) {
+    return
   }
 
   await new Promise<void>((resolve) => {
@@ -372,12 +393,50 @@ export function createVideoTexture(url: string): Promise<VideoHandle> {
           await video.play()
         }
 
+        // Preview playback takes the element back from the export path
+        // without auto-playing it (the caller decides).
+        const enterLive = () => {
+          if (mode !== "live") {
+            mode = "live"
+            disposeExportSource()
+            exportSourceState = "untried"
+          }
+
+          video.loop = loop
+          video.playbackRate = playbackRate
+        }
+
+        const liveTarget = (sourceTime: number) =>
+          normalizeVideoTime(
+            sourceTime,
+            Number.isFinite(video.duration) ? video.duration : 0,
+            loop
+          )
+
         settleResolve({
           dispose: () => {
             disposeExportSource()
             texture.dispose()
             video.pause()
             video.src = ""
+          },
+          holdAt(sourceTime) {
+            enterLive()
+
+            if (!video.paused) {
+              video.pause()
+            }
+
+            const target = liveTarget(sourceTime)
+
+            if (!video.seeking && Math.abs(video.currentTime - target) > 1 / 60) {
+              video.currentTime = target
+            }
+          },
+          idle() {
+            if (mode === "live" && !video.paused) {
+              video.pause()
+            }
           },
           async prepareFrame(time) {
             const duration = Number.isFinite(video.duration)
@@ -405,6 +464,10 @@ export function createVideoTexture(url: string): Promise<VideoHandle> {
             await waitForSeek(video)
           },
           async setFrozen(nextFrozen) {
+            if (nextFrozen === frozen) {
+              return
+            }
+
             frozen = nextFrozen
 
             if (mode !== "live") {
@@ -428,6 +491,29 @@ export function createVideoTexture(url: string): Promise<VideoHandle> {
             }
           },
           setPlaybackMode,
+          syncLive(sourceTime) {
+            enterLive()
+            const duration = Number.isFinite(video.duration)
+              ? video.duration
+              : 0
+            const target = liveTarget(sourceTime)
+            let drift = Math.abs(video.currentTime - target)
+
+            if (loop && duration > 0) {
+              drift = Math.min(drift, duration - drift)
+            }
+
+            if (!video.seeking && (drift > LIVE_DRIFT_SECONDS || video.ended)) {
+              video.currentTime = target
+            }
+
+            // A clip past its source end holds the last frame.
+            const atEnd = !loop && duration > 0 && target >= duration - 1 / 120
+
+            if (video.paused && !atEnd) {
+              void video.play().catch(() => undefined)
+            }
+          },
           setPlaybackRate(nextRate) {
             playbackRate = clampPlaybackRate(nextRate)
 

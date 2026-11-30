@@ -1,3 +1,4 @@
+import { normalizeScriptBeats } from "@/editorlab/script/script"
 import {
   getDocumentSize,
   normalizeCompositionForDocument,
@@ -247,6 +248,9 @@ export function buildLabProjectFile(): LabProjectFile {
       loop: timelineState.loop,
       ...(timelineState.markers.length > 0
         ? { markers: timelineState.markers }
+        : {}),
+      ...(timelineState.scriptBeats.length > 0
+        ? { script: timelineState.scriptBeats }
         : {}),
       tracks: timelineState.tracks,
     }),
@@ -516,6 +520,7 @@ const labProjectFileSchema = z.looseObject({
         z.looseObject({ id: z.string(), label: z.string(), time: z.number() })
       )
       .optional(),
+    script: z.array(z.looseObject({})).optional(),
     tracks: z.array(timelineTrackSchema),
   }),
   version: z.number().int().positive().max(CURRENT_PROJECT_FILE_VERSION),
@@ -698,6 +703,9 @@ export function applyLabProjectFile(
     .getState()
     .setFrameRate(normalizeFrameRate(projectFile.timeline.frameRate))
   useTimelineStore.getState().setMarkers(projectFile.timeline.markers ?? [])
+  useTimelineStore
+    .getState()
+    .setScriptBeats(normalizeScriptBeats(projectFile.timeline.script ?? []))
 
   const audioSnapshot = normalizeProjectAudio(projectFile.audio)
   useAudioStore.getState().replaceState(audioSnapshot)

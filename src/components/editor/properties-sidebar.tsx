@@ -1,5 +1,6 @@
 "use client"
 
+import { useDockedPanelMaxHeight } from "@/editorlab/edit/use-docked-layout"
 import { DragHandleDots2Icon } from "@radix-ui/react-icons"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import type { ChangeEvent } from "react"
@@ -74,6 +75,8 @@ export function PropertiesSidebar() {
     saturation?: number
   }>({ params: {} })
   const [panelHeight, setPanelHeight] = useState<number | null>(null)
+  // Stops above the docked edit timeline.
+  const dockedMaxHeight = useDockedPanelMaxHeight(76)
   const [depthEstimation, setDepthEstimation] = useState<{
     label: string
     layerId: string
@@ -1132,6 +1135,11 @@ export function PropertiesSidebar() {
             <motion.div
               className="pointer-events-auto overflow-hidden rounded-[var(--ds-radius-panel)] w-[300px]"
               initial={false}
+              style={
+                dockedMaxHeight === undefined
+                  ? {}
+                  : { maxHeight: dockedMaxHeight }
+              }
               {...(panelHeight === null
                 ? {}
                 : { animate: { height: panelHeight + 40 } })}
